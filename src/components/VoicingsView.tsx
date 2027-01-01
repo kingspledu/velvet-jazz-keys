@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Volume2, Play, SkipForward, Eye, EyeOff } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Volume2, Play, SkipForward, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import { ChordQuality, VoicingType } from '../types';
 import {
   buildChordSpec,
@@ -11,8 +11,11 @@ import {
 
 interface VoicingsViewProps {
   activeSongBars: { root: number; quality: ChordQuality; symbol: string }[];
+  activeNotes: number[];
   onPlayNotes: (notes: number[], mode?: 'block' | 'arpeggio') => void;
   onHighlightNotes: (notes: number[]) => void;
+  presetLaunch?: { voicing: VoicingType; practice: PracticeMode; token: number } | null;
+  navSignal?: { dir: 'next' | 'prev'; token: number };
 }
 
 type PracticeMode = '251_major' | '251_minor' | 'blues' | 'one_chord' | 'my_song';
@@ -29,8 +32,11 @@ const VOICING_LIST: { id: VoicingType; ko: string; en: string }[] = [
 
 export const VoicingsView: React.FC<VoicingsViewProps> = ({
   activeSongBars,
+  activeNotes,
   onPlayNotes,
   onHighlightNotes,
+  presetLaunch,
+  navSignal,
 }) => {
   const [voicing, setVoicing] = useState<VoicingType>('rootless');
   const [practice, setPractice] = useState<PracticeMode>('251_major');
@@ -38,6 +44,15 @@ export const VoicingsView: React.FC<VoicingsViewProps> = ({
   const [keyIndex, setKeyIndex] = useState(0);
   const [chordIdx, setChordIdx] = useState(0);
   const [showNotes, setShowNotes] = useState(true);
+  const [matchedFeedback, setMatchedFeedback] = useState(false);
+
+  useEffect(() => {
+    if (presetLaunch && presetLaunch.token > 0) {
+      setVoicing(presetLaunch.voicing);
+      setPractice(presetLaunch.practice);
+      setChordIdx(0);
+    }
+  }, [presetLaunch?.token]);
 
   const currentKey = CIRCLE_OF_FOURTHS[keyIndex % 12];
 
@@ -85,6 +100,28 @@ export const VoicingsView: React.FC<VoicingsViewProps> = ({
 
   const activeChord = progression[chordIdx % progression.length] ?? progression[0];
   const nextChord = progression[(chordIdx + 1) % progression.length];
+
+  // Auto-detect when the user plays the target voicing pitch classes on the keyboard/MIDI
+  useEffect(() => {
+    if (!activeChord || activeNotes.length < Math.min(2, activeChord.notes.length)) return;
+    const playedPcs = new Set(activeNotes.map((m) => m % 12));
+    const targetPcs = [...new Set(activeChord.notes.map((m) => m % 12))];
+    const allMatched = targetPcs.every((pc) => playedPcs.has(pc));
+    if (allMatched && !matchedFeedback) {
+      setMatchedFeedback(true);
+      const t = window.setTimeout(() => {
+        setMatchedFeedback(false);
+        handleNext();
+      }, 550);
+      return () => window.clearTimeout(t);
+    }
+  }, [activeNotes, activeChord]);
+
+  useEffect(() => {
+    if (!navSignal || navSignal.token === 0) return;
+    if (navSignal.dir === 'next') handleNext();
+    else setChordIdx((i) => Math.max(0, i - 1));
+  }, [navSignal?.token]);
 
   const handleListen = () => {
     onPlayNotes(activeChord.notes, 'block');
@@ -151,6 +188,11 @@ export const VoicingsView: React.FC<VoicingsViewProps> = ({
             {voiceLeadHint && (
               <div style={{ fontSize: 12.5, color: 'var(--blue)', marginTop: 4 }}>
                 보이스 리딩: {voiceLeadHint}
+              </div>
+            )}
+            {matchedFeedback && (
+              <div style={{ fontSize: 12.5, color: 'var(--emerald)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle2 size={14} /> 정확합니다! 다음 코드로 넘어갑니다...
               </div>
             )}
           </div>

@@ -77,6 +77,17 @@ export default function App() {
     meter: '4/4' | '3/4';
     chorusBars: number;
   } | null>(null);
+  const [focusGigSongId, setFocusGigSongId] = useState<string | null>(null);
+  const [voicingPresetLaunch, setVoicingPresetLaunch] = useState<{
+    voicing: 'guide';
+    practice: 'my_song';
+    token: number;
+  } | null>(null);
+  const [navSignal, setNavSignal] = useState<{ dir: 'next' | 'prev'; token: number }>({ dir: 'next', token: 0 });
+  const [transportSignal, setTransportSignal] = useState<{ type: 'start' | 'stop' | 'toggle'; token: number }>({
+    type: 'toggle',
+    token: 0,
+  });
 
   // Gig local storage
   const [gigSongs, setGigSongs] = useState<GigSong[]>(() => {
@@ -232,6 +243,12 @@ export default function App() {
       else if (action === 'nextView') {
         const order: AppMode[] = ['play', 'harmony', 'voicings', '251', 'training', 'gig'];
         setMode((m) => order[(order.indexOf(m) + 1) % order.length]);
+      } else if (action === 'nextItem') {
+        setNavSignal((s) => ({ dir: 'next', token: s.token + 1 }));
+      } else if (action === 'prevItem') {
+        setNavSignal((s) => ({ dir: 'prev', token: s.token + 1 }));
+      } else if (action === 'startStop') {
+        setTransportSignal((s) => ({ type: 'toggle', token: s.token + 1 }));
       } else if (action === 'nextInstrument') {
         const idx = INSTRUMENTS.findIndex((i) => i.id === instrumentRef.current);
         const nextInst = INSTRUMENTS[(idx + 1) % INSTRUMENTS.length].id;
@@ -279,7 +296,9 @@ export default function App() {
       onClockPulse: (bpm) => {
         if (bpm) setExternalBpm(bpm);
       },
-      onTransport: () => {},
+      onTransport: (state) => {
+        setTransportSignal((s) => ({ type: state, token: s.token + 1 }));
+      },
       onStatusChange: () => setMidiVersion((v) => v + 1),
     });
   }, [triggerNoteOn, triggerNoteOff, handleMidiAction]);
@@ -384,24 +403,35 @@ export default function App() {
                 saveGigSongs([newSong, ...gigSongs]);
                 setMode('gig');
               }}
-              onOpenVoicingsForSong={() => setMode('voicings')}
+              onOpenVoicingsForSong={() => {
+                setVoicingPresetLaunch((p) => ({ voicing: 'guide', practice: 'my_song', token: (p?.token ?? 0) + 1 }));
+                setMode('voicings');
+              }}
               externalBpm={externalBpm}
+              focusGigSongId={focusGigSongId}
+              transportSignal={transportSignal}
             />
           )}
 
           {mode === 'voicings' && (
             <VoicingsView
               activeSongBars={activeSongBars}
+              activeNotes={activeNotesArr}
               onPlayNotes={handlePlayNotes}
               onHighlightNotes={(n) => setHighlightNotes(new Set(n))}
+              presetLaunch={voicingPresetLaunch}
+              navSignal={navSignal}
             />
           )}
 
           {mode === '251' && (
             <TwoFiveOneView
+              activeNotes={activeNotesArr}
               onPlayNotes={handlePlayNotes}
               onHighlightNotes={(n) => setHighlightNotes(new Set(n))}
               externalBpm={externalBpm}
+              transportSignal={transportSignal}
+              navSignal={navSignal}
             />
           )}
 
@@ -411,6 +441,8 @@ export default function App() {
               lastPlayedToken={lastPlayedToken}
               externalBpm={externalBpm}
               tradingPreset={tradingPreset}
+              transportSignal={transportSignal}
+              navSignal={navSignal}
             />
           )}
 
@@ -421,9 +453,13 @@ export default function App() {
               onSaveSongs={saveGigSongs}
               onSaveSets={saveGigSets}
               lastPlayedMidi={lastPlayedMidi}
-              onStudySong={() => setMode('harmony')}
+              onStudySong={(id) => {
+                setFocusGigSongId(id);
+                setMode('harmony');
+              }}
               onPracticeGuideTones={(bars) => {
                 setActiveSongBars(bars);
+                setVoicingPresetLaunch((p) => ({ voicing: 'guide', practice: 'my_song', token: (p?.token ?? 0) + 1 }));
                 setMode('voicings');
               }}
               onLaunchTrading={(preset) => {
@@ -434,6 +470,8 @@ export default function App() {
               onStageModeChange={setStageMode}
               stageShowPiano={stageShowPiano}
               onToggleStagePiano={() => setStageShowPiano((s) => !s)}
+              navSignal={navSignal}
+              transportSignal={transportSignal}
             />
           )}
         </div>

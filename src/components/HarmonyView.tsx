@@ -26,6 +26,8 @@ interface HarmonyViewProps {
   onCreateGigCardFromSong: (song: { title: string; key: number; mode: 'major' | 'minor'; tempo: number; chart: string }) => void;
   onOpenVoicingsForSong: () => void;
   externalBpm: number | null;
+  focusGigSongId?: string | null;
+  transportSignal?: { type: 'start' | 'stop' | 'toggle'; token: number };
 }
 
 const KEYS_12 = Array.from({ length: 12 }, (_, i) => i);
@@ -39,6 +41,8 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
   onCreateGigCardFromSong,
   onOpenVoicingsForSong,
   externalBpm,
+  focusGigSongId,
+  transportSignal,
 }) => {
   const [subMode, setSubMode] = useState<'key' | 'song'>('key');
   const [scaleMode, setScaleMode] = useState<'major' | 'minor'>('major');
@@ -87,6 +91,7 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
   const [tempo, setTempo] = useState(currentSong.tempo);
   const [hearMode, setHearMode] = useState<'both' | 'chords' | 'path' | 'listen_sing'>('both');
   const [customStartMidi, setCustomStartMidi] = useState<number | undefined>(undefined);
+  const [customAnchorBar, setCustomAnchorBar] = useState<number>(0);
   const [isPlayingSong, setIsPlayingSong] = useState(false);
   const [playingBarIdx, setPlayingBarIdx] = useState<number | null>(null);
   const songTimerRef = useRef<number | null>(null);
@@ -94,6 +99,28 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
   useEffect(() => {
     if (externalBpm) setTempo(externalBpm);
   }, [externalBpm]);
+
+  useEffect(() => {
+    if (focusGigSongId) {
+      setSubMode('song');
+      setSongId(`gig-${focusGigSongId}`);
+    }
+  }, [focusGigSongId]);
+
+  useEffect(() => {
+    if (!transportSignal || transportSignal.token === 0) return;
+    if (subMode === 'song') {
+      if (transportSignal.type === 'stop') stopSongPlayback();
+      else if (transportSignal.type === 'start') startSongPlayback();
+      else if (isPlayingSong) stopSongPlayback();
+      else startSongPlayback();
+    } else {
+      if (transportSignal.type === 'stop') stopSeqPlayback();
+      else if (transportSignal.type === 'start') startSeqPlayback();
+      else if (isPlayingSeq) stopSeqPlayback();
+      else startSeqPlayback();
+    }
+  }, [transportSignal?.token]);
 
   useEffect(() => {
     setSectionIdx(0);
@@ -177,10 +204,19 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
     }
   }, [parsedSongBars, onSelectActiveSong]);
 
-  const voiceLeadingPath = useMemo(
-    () => computeVoiceLeadingPath(parsedSongBars, customStartMidi),
-    [parsedSongBars, customStartMidi]
-  );
+  const voiceLeadingPath = useMemo(() => {
+    if (parsedSongBars.length === 0) return [];
+    if (customStartMidi === undefined || customAnchorBar === 0) {
+      return computeVoiceLeadingPath(parsedSongBars, customStartMidi);
+    }
+    // Re-route forward and backward from customAnchorBar
+    const forward = computeVoiceLeadingPath(parsedSongBars.slice(customAnchorBar), customStartMidi);
+    const backwardRev = computeVoiceLeadingPath(
+      [...parsedSongBars.slice(0, customAnchorBar + 1)].reverse(),
+      customStartMidi
+    ).reverse();
+    return [...backwardRev.slice(0, customAnchorBar), ...forward];
+  }, [parsedSongBars, customStartMidi, customAnchorBar]);
 
   const stopSongPlayback = () => {
     if (songTimerRef.current) {
@@ -302,6 +338,29 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
             {spec.tensions.slice(0, 3).map((t) => (
               <button key={t.degree} className="chip tension" onClick={() => onPlayNotes([...generateVoicing(spec.root, spec.quality, voicing, 4), 72 + t.pc], 'block')}>
                 <strong>{t.degree}</strong> {t.noteName}
+              </button>
+            ))}
+            {spec.substitutes.slice(0, 2).map((sub) => (
+              <button key={sub.symbol} className="chip" onClick={() => inspectAndPlay(sub.root, sub.quality)}>
+                <span className="sub">대리</span> <strong className="mono">{sub.symbol}</strong>
+              </button>
+            ))}
+            {spec.scales.slice(0, 2).map((sc) => (
+              <button
+                key={sc.name}
+                className="chip"
+                onClick={() => {
+                  let prev = 59 + spec.root;
+                  const scaleMidis = sc.pcs.map((pc) => {
+                    let m = 60 + pc;
+                    while (m <= prev) m += 12;
+                    prev = m;
+                    return m;
+                  });
+                  onPlayNotes(scaleMidis, 'arpeggio');
+                }}
+              >
+                <span className="sub">스케일</span> <strong>{sc.koreanName}</strong>
               </button>
             ))}
           </div>
@@ -648,7 +707,7 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
               >
                 내 진행에 담기
               </button>
-              <button className="btn sm" onClick={() => setCustomStartMidi(undefined)}>
+              <button className="btn sm" onClick={() => { setCustomStartMidi(undefined); setCustomAnchorBar(0); }}>
                 <RotateCcw size={13} /> 경로 처음으로
               </button>
             </div>
@@ -657,7 +716,7 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
           {/* Interactive Voice-Leading Diagram */}
           <div style={{ background: 'var(--bg-surface)', borderRadius: 10, padding: 14, border: '1px solid var(--border-subtle)', overflowX: 'auto' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-              보이스 리딩 경로 (첫 마디의 다른 구성음 원을 클릭하면 그 음에서 시작하는 새 경로로 재계산됩니다)
+              보이스 리딩 경로 (어느 마디의 구성음 원이든 클릭하면 그 음을 기준으로 전체 경로가 재계산됩니다)
             </div>
             <svg width={Math.max(680, parsedSongBars.length * 105)} height={185} style={{ display: 'block' }}>
               {/* Connecting lines */}
@@ -707,42 +766,30 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
                       {bar.symbol}
                     </text>
 
-                    {/* Alternate clickable chord tones in column 0 to re-route */}
-                    {i === 0 &&
-                      def.intervals.map((iv) => {
-                        const m = 60 + ((bar.root + iv) % 12);
-                        const cy = 155 - ((m - 55) / 24) * 115;
-                        const active = m === pathMidi;
-                        return (
-                          <circle
-                            key={iv}
-                            cx={x}
-                            cy={cy}
-                            r={active ? 11 : 7}
-                            fill={active ? '#e6b35a' : '#212535'}
-                            stroke="#e6b35a"
-                            strokeWidth={1.5}
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => {
-                              setCustomStartMidi(m);
-                              onPlayNotes([m], 'block');
-                            }}
-                          />
-                        );
-                      })}
-
-                    {i > 0 && (
-                      <circle
-                        cx={x}
-                        cy={y}
-                        r={isPlaying ? 12 : 9}
-                        fill={isPlaying ? '#f7ce7e' : '#e6b35a'}
-                        stroke="#12141c"
-                        strokeWidth={2}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => onPlayNotes([pathMidi], 'block')}
-                      />
-                    )}
+                    {/* Clickable chord tones in every column to re-route from any bar */}
+                    {def.intervals.map((iv) => {
+                      const m = 60 + ((bar.root + iv) % 12);
+                      const cy = 155 - ((m - 55) / 24) * 115;
+                      const active = m % 12 === pathMidi % 12 && Math.abs(m - pathMidi) <= 12;
+                      return (
+                        <circle
+                          key={iv}
+                          cx={x}
+                          cy={active ? y : cy}
+                          r={active ? (isPlaying ? 12 : 10) : 5.5}
+                          fill={active ? (isPlaying ? '#f7ce7e' : '#e6b35a') : '#212535'}
+                          stroke="#e6b35a"
+                          strokeWidth={active ? 2 : 1.2}
+                          opacity={active ? 1 : 0.72}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => {
+                            setCustomAnchorBar(i);
+                            setCustomStartMidi(m);
+                            onPlayNotes([m], 'block');
+                          }}
+                        />
+                      );
+                    })}
 
                     <text x={x} y={176} textAnchor="middle" fill="#a8a49c" fontSize={11} fontFamily="JetBrains Mono, monospace">
                       {midiToName(pathMidi)}

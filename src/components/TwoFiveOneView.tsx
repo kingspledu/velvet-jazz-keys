@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square, Download, SkipForward, Volume2 } from 'lucide-react';
+import { Play, Square, Download, SkipForward, Volume2, CheckCircle2 } from 'lucide-react';
 import { ChordQuality, VoicingType } from '../types';
 import {
   buildChordSpec,
@@ -12,23 +12,31 @@ import { audioEngine } from '../engine/audioEngine';
 import { exportProgressionToMidi } from '../engine/midiExport';
 
 interface TwoFiveOneViewProps {
+  activeNotes: number[];
   onPlayNotes: (notes: number[], mode?: 'block' | 'arpeggio') => void;
   onHighlightNotes: (notes: number[]) => void;
   externalBpm: number | null;
+  transportSignal?: { type: 'start' | 'stop' | 'toggle'; token: number };
+  navSignal?: { dir: 'next' | 'prev'; token: number };
 }
 
 type ProgType = 'major' | 'minor' | 'tensions' | 'tritone' | 'loop';
 
 export const TwoFiveOneView: React.FC<TwoFiveOneViewProps> = ({
+  activeNotes,
   onPlayNotes,
   onHighlightNotes,
   externalBpm,
+  transportSignal,
+  navSignal,
 }) => {
   const [progType, setProgType] = useState<ProgType>('major');
   const [keyOrder, setKeyOrder] = useState<'fourths' | 'random'>('fourths');
   const [voicing, setVoicing] = useState<'any' | 'shell' | 'rootless'>('rootless');
   const [showTones, setShowTones] = useState(true);
   const [keyIndex, setKeyIndex] = useState(0);
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const [stepMatched, setStepMatched] = useState(false);
 
   // Loop-specific settings
   const [loopKey, setLoopKey] = useState(0);
@@ -48,6 +56,25 @@ export const TwoFiveOneView: React.FC<TwoFiveOneViewProps> = ({
   useEffect(() => {
     if (externalBpm) setTempo(externalBpm);
   }, [externalBpm]);
+
+  useEffect(() => {
+    if (!transportSignal || transportSignal.token === 0 || progType !== 'loop') return;
+    if (transportSignal.type === 'stop') stopLoop();
+    else if (transportSignal.type === 'start') startLoop();
+    else if (isPlayingLoop) stopLoop();
+    else startLoop();
+  }, [transportSignal?.token]);
+
+  useEffect(() => {
+    if (!navSignal || navSignal.token === 0 || progType === 'loop') return;
+    if (navSignal.dir === 'next') {
+      setKeyIndex((i) => (keyOrder === 'fourths' ? (i + 1) % 12 : Math.floor(Math.random() * 12)));
+      setActiveStepIdx(0);
+    } else {
+      setKeyIndex((i) => (i + 11) % 12);
+      setActiveStepIdx(0);
+    }
+  }, [navSignal?.token]);
 
   const currentKey = progType === 'loop' ? loopKey : CIRCLE_OF_FOURTHS[keyIndex % 12];
 
@@ -85,6 +112,28 @@ export const TwoFiveOneView: React.FC<TwoFiveOneViewProps> = ({
       notes: generateVoicing(c.root, c.quality, v, 4),
     }));
   }, [currentKey, progType, voicing]);
+
+  // Live keyboard/MIDI verification for standard 2-5-1 steps
+  useEffect(() => {
+    if (progType === 'loop' || activeNotes.length < 3 || stepMatched) return;
+    const target = standardChords[activeStepIdx % standardChords.length];
+    if (!target) return;
+    const playedPcs = new Set(activeNotes.map((m) => m % 12));
+    const targetPcs = [...new Set(target.notes.map((m) => m % 12))];
+    if (targetPcs.every((pc) => playedPcs.has(pc))) {
+      setStepMatched(true);
+      const t = window.setTimeout(() => {
+        setStepMatched(false);
+        if (activeStepIdx + 1 < standardChords.length) {
+          setActiveStepIdx((s) => s + 1);
+        } else {
+          setActiveStepIdx(0);
+          setKeyIndex((i) => (keyOrder === 'fourths' ? (i + 1) % 12 : Math.floor(Math.random() * 12)));
+        }
+      }, 500);
+      return () => window.clearTimeout(t);
+    }
+  }, [activeNotes, progType, standardChords, activeStepIdx, stepMatched, keyOrder]);
 
   // 8-bar Major-Minor Loop: ii7 - V7 - Imaj7 - IVmaj7 - viiø7(minor ii) - III7(minor V) - vi7(minor i) - VI7
   const loopBars = useMemo(() => {
@@ -240,22 +289,28 @@ export const TwoFiveOneView: React.FC<TwoFiveOneViewProps> = ({
         {progType !== 'loop' ? (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 14 }}>
-              {standardChords.map((c, i) => (
+              {standardChords.map((c, i) => {
+                const isCur = i === activeStepIdx % standardChords.length;
+                return (
                 <div
                   key={i}
                   onClick={() => {
+                    setActiveStepIdx(i);
                     onPlayNotes(c.notes, 'block');
                     if (showTones) onHighlightNotes(c.notes);
                   }}
                   style={{
                     padding: '18px 16px',
                     borderRadius: 12,
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-surface)',
+                    border: `1px solid ${isCur ? (stepMatched ? 'var(--emerald)' : 'var(--gold)') : 'var(--border-subtle)'}`,
+                    background: isCur ? (stepMatched ? 'var(--emerald-soft)' : 'var(--gold-soft)') : 'var(--bg-surface)',
                     cursor: 'pointer',
                   }}
                 >
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{c.label}</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
+                    <span>{c.label}</span>
+                    {isCur && stepMatched && <CheckCircle2 size={14} color="var(--emerald)" />}
+                  </div>
                   <div style={{ fontFamily: 'var(--font-serif)', fontSize: 34, fontWeight: 700, color: 'var(--gold-bright)' }}>
                     {c.symbol}
                   </div>
@@ -263,7 +318,8 @@ export const TwoFiveOneView: React.FC<TwoFiveOneViewProps> = ({
                     {showTones ? c.notes.map((m) => midiToName(m)).join(' · ') : '구성음 숨김'}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>

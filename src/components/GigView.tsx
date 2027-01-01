@@ -11,6 +11,8 @@ import {
   Music,
   Play,
   Piano,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { GigSet, GigSong } from '../types';
 import {
@@ -29,13 +31,15 @@ interface GigViewProps {
   onSaveSongs: (songs: GigSong[]) => void;
   onSaveSets: (sets: GigSet[]) => void;
   lastPlayedMidi: number | null;
-  onStudySong: () => void;
+  onStudySong: (songId: string) => void;
   onPracticeGuideTones: (bars: { root: number; quality: ReturnType<typeof parseChordSymbol> extends infer R ? R extends { quality: infer Q } ? Q : never : never; symbol: string }[]) => void;
   onLaunchTrading: (preset: { tempo: number; meter: '4/4' | '3/4'; chorusBars: number }) => void;
   stageMode: boolean;
   onStageModeChange: (active: boolean) => void;
   stageShowPiano: boolean;
   onToggleStagePiano: () => void;
+  navSignal?: { dir: 'next' | 'prev'; token: number };
+  transportSignal?: { type: 'start' | 'stop' | 'toggle'; token: number };
 }
 
 const FEELS = [
@@ -89,6 +93,8 @@ export const GigView: React.FC<GigViewProps> = ({
   onStageModeChange,
   stageShowPiano,
   onToggleStagePiano,
+  navSignal,
+  transportSignal,
 }) => {
   const [subPage, setSubPage] = useState<'songs' | 'sets' | 'stage'>('songs');
   const [selectedSongId, setSelectedSongId] = useState<string>(songs[0]?.id ?? '');
@@ -134,6 +140,22 @@ export const GigView: React.FC<GigViewProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [subPage, activeStageSong]);
+
+  useEffect(() => {
+    if (!navSignal || navSignal.token === 0 || subPage !== 'stage' || !activeStageSong) return;
+    if (navSignal.dir === 'next') {
+      setStagePartIdx((idx) => Math.min(activeStageSong.arrangement.length - 1, idx + 1));
+    } else {
+      setStagePartIdx((idx) => Math.max(0, idx - 1));
+    }
+  }, [navSignal?.token]);
+
+  useEffect(() => {
+    if (!transportSignal || transportSignal.token === 0 || subPage !== 'stage' || !activeStageSong) return;
+    if (transportSignal.type !== 'stop') {
+      playCountOff(activeStageSong.tempo, activeStageSong.meter);
+    }
+  }, [transportSignal?.token]);
 
   const updateSong = (updated: GigSong) => {
     onSaveSongs(songs.map((s) => (s.id === updated.id ? updated : s)));
@@ -249,7 +271,7 @@ export const GigView: React.FC<GigViewProps> = ({
                 <button className="btn sm primary" onClick={() => { setSubPage('stage'); setStagePartIdx(0); }}>
                   <Play size={13} /> 무대에서 보기 Stage
                 </button>
-                <button className="btn sm" onClick={onStudySong}>곡으로 공부 Study</button>
+                <button className="btn sm" onClick={() => onStudySong(selectedSong.id)}>곡으로 공부 Study</button>
                 <button
                   className="btn sm"
                   onClick={() => {
@@ -392,7 +414,7 @@ export const GigView: React.FC<GigViewProps> = ({
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {selectedSong.arrangement.map((part, idx) => (
-                    <div key={part.id} style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1.4fr auto', gap: 6 }}>
+                    <div key={part.id} style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1.4fr auto auto auto', gap: 6 }}>
                       <input
                         className="input"
                         value={part.name}
@@ -421,6 +443,30 @@ export const GigView: React.FC<GigViewProps> = ({
                           updateSong({ ...selectedSong, arrangement: next });
                         }}
                       />
+                      <button
+                        className="btn sm"
+                        disabled={idx === 0}
+                        title="위로 이동"
+                        onClick={() => {
+                          const next = [...selectedSong.arrangement];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          updateSong({ ...selectedSong, arrangement: next });
+                        }}
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        className="btn sm"
+                        disabled={idx === selectedSong.arrangement.length - 1}
+                        title="아래로 이동"
+                        onClick={() => {
+                          const next = [...selectedSong.arrangement];
+                          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                          updateSong({ ...selectedSong, arrangement: next });
+                        }}
+                      >
+                        <ArrowDown size={12} />
+                      </button>
                       <button
                         className="btn sm"
                         onClick={() =>
@@ -581,6 +627,28 @@ export const GigView: React.FC<GigViewProps> = ({
                         >
                           {Array.from({ length: 12 }, (_, k) => <option key={k} value={k}>{pcName(k, true)}</option>)}
                         </select>
+                        <button
+                          className="btn sm"
+                          disabled={idx === 0}
+                          onClick={() => {
+                            const items = [...selectedSet.items];
+                            [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
+                            onSaveSets(sets.map((st) => (st.id === selectedSet.id ? { ...st, items } : st)));
+                          }}
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          className="btn sm"
+                          disabled={idx === selectedSet.items.length - 1}
+                          onClick={() => {
+                            const items = [...selectedSet.items];
+                            [items[idx], items[idx + 1]] = [items[idx + 1], items[idx]];
+                            onSaveSets(sets.map((st) => (st.id === selectedSet.id ? { ...st, items } : st)));
+                          }}
+                        >
+                          <ArrowDown size={12} />
+                        </button>
                         <button
                           className="btn sm"
                           onClick={() =>

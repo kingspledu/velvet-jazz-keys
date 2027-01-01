@@ -9,6 +9,8 @@ interface TrainingViewProps {
   lastPlayedToken: number;
   externalBpm: number | null;
   tradingPreset?: { tempo: number; meter: '4/4' | '3/4'; chorusBars: number } | null;
+  transportSignal?: { type: 'start' | 'stop' | 'toggle'; token: number };
+  navSignal?: { dir: 'next' | 'prev'; token: number };
 }
 
 type DrillType = 'find_note' | 'intervals' | 'chords' | 'trading';
@@ -40,6 +42,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   lastPlayedToken,
   externalBpm,
   tradingPreset,
+  transportSignal,
+  navSignal,
 }) => {
   const [drill, setDrill] = useState<DrillType>('find_note');
 
@@ -150,6 +154,34 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setChorusBars(tradingPreset.chorusBars);
     }
   }, [tradingPreset]);
+
+  useEffect(() => {
+    if (!transportSignal || transportSignal.token === 0 || drill !== 'trading') return;
+    if (transportSignal.type === 'stop') stopTrading();
+    else if (transportSignal.type === 'start') startTrading();
+    else if (isTrading) stopTrading();
+    else startTrading();
+  }, [transportSignal?.token]);
+
+  useEffect(() => {
+    if (!navSignal || navSignal.token === 0) return;
+    if (drill === 'find_note') {
+      setFindQuestion(makeFindQuestion(askScope));
+      setFindFeedback('');
+    } else if (drill === 'intervals') {
+      const next = makeIvQuestion(ivPoolMode);
+      setIvQuestion(next);
+      setIvAnswerShown(false);
+      setIvFeedback('');
+      playInterval(next);
+    } else if (drill === 'chords') {
+      const next = makeChordQuestion(chPoolMode);
+      setChQuestion(next);
+      setChAnswerShown(false);
+      setChFeedback('');
+      playChordQ(next);
+    }
+  }, [navSignal?.token]);
 
   const stopTrading = () => {
     if (tradeTimerRef.current) {
