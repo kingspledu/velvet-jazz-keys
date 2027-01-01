@@ -158,7 +158,7 @@ export const PianoFooter: React.FC<PianoFooterProps> = ({
             </button>
           )}
 
-          <button className="btn sm" onClick={onOpenInfo} title="소리와 지연 정보">
+          <button className="btn sm" onClick={onOpenInfo} title="소리와 지연 정보" aria-label="소리와 지연 정보">
             <Info size={13} />
           </button>
         </div>

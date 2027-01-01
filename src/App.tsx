@@ -156,6 +156,8 @@ export default function App() {
           next.delete(midi);
           return next;
         });
+        setLastPlayedMidi(midi);
+        setLastPlayedToken((t) => t + 1);
         return;
       }
 
@@ -453,6 +455,7 @@ export default function App() {
               onSaveSongs={saveGigSongs}
               onSaveSets={saveGigSets}
               lastPlayedMidi={lastPlayedMidi}
+              lastPlayedToken={lastPlayedToken}
               onStudySong={(id) => {
                 setFocusGigSongId(id);
                 setMode('harmony');

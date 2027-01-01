@@ -274,11 +274,18 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
     tick();
   };
 
-  const outsideChords: { roman: string; iv: number; q: ChordQuality }[] = [
-    { roman: '♭II7', iv: 1, q: '7' },
-    { roman: '♭VImaj7', iv: 8, q: 'maj7' },
-    { roman: '♭VII7', iv: 10, q: '7' },
-  ];
+  const outsideChords: { roman: string; iv: number; q: ChordQuality }[] =
+    scaleMode === 'major'
+      ? [
+          { roman: '♭II7', iv: 1, q: '7' },
+          { roman: '♭VImaj7', iv: 8, q: 'maj7' },
+          { roman: '♭VII7', iv: 10, q: '7' },
+        ]
+      : [
+          { roman: '♭II7', iv: 1, q: '7' },
+          { roman: 'IV7 (도리안)', iv: 5, q: '7' },
+          { roman: 'VIm7♭5 (멜로딕)', iv: 9, q: 'm7b5' },
+        ];
 
   const matrixQualities: ChordQuality[] = ['maj7', '7', 'm7', 'm7b5'];
 
@@ -718,14 +725,14 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
               보이스 리딩 경로 (어느 마디의 구성음 원이든 클릭하면 그 음을 기준으로 전체 경로가 재계산됩니다)
             </div>
-            <svg width={Math.max(680, parsedSongBars.length * 105)} height={185} style={{ display: 'block' }}>
+            <svg width={Math.max(680, parsedSongBars.length * 105)} height={210} style={{ display: 'block' }}>
               {/* Connecting lines */}
               {voiceLeadingPath.map((midi, i) => {
                 if (i === voiceLeadingPath.length - 1) return null;
                 const x1 = 55 + i * 105;
-                const y1 = 155 - ((midi - 55) / 24) * 115;
+                const y1 = 175 - ((midi - 55) / 24) * 135;
                 const x2 = 55 + (i + 1) * 105;
-                const y2 = 155 - ((voiceLeadingPath[i + 1] - 55) / 24) * 115;
+                const y2 = 175 - ((voiceLeadingPath[i + 1] - 55) / 24) * 135;
                 return (
                   <line
                     key={i}
@@ -743,7 +750,7 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
               {parsedSongBars.map((bar, i) => {
                 const x = 55 + i * 105;
                 const pathMidi = voiceLeadingPath[i] ?? 64;
-                const y = 155 - ((pathMidi - 55) / 24) * 115;
+                const y = 175 - ((pathMidi - 55) / 24) * 135;
                 const def = QUALITY_DEFS[bar.quality];
                 const isPlaying = playingBarIdx === i;
 
@@ -766,21 +773,23 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
                       {bar.symbol}
                     </text>
 
-                    {/* Clickable chord tones in every column to re-route from any bar */}
+                    {/* Non-active clickable chord tones offset slightly so active node never occludes them */}
                     {def.intervals.map((iv) => {
                       const m = 60 + ((bar.root + iv) % 12);
-                      const cy = 155 - ((m - 55) / 24) * 115;
+                      const cy = 175 - ((m - 55) / 24) * 135;
                       const active = m % 12 === pathMidi % 12 && Math.abs(m - pathMidi) <= 12;
+                      if (active) return null;
+                      const nearActive = Math.abs(cy - y) < 16;
                       return (
                         <circle
                           key={iv}
-                          cx={x}
-                          cy={active ? y : cy}
-                          r={active ? (isPlaying ? 12 : 10) : 5.5}
-                          fill={active ? (isPlaying ? '#f7ce7e' : '#e6b35a') : '#212535'}
+                          cx={nearActive ? x - 18 : x}
+                          cy={cy}
+                          r={6}
+                          fill="#212535"
                           stroke="#e6b35a"
-                          strokeWidth={active ? 2 : 1.2}
-                          opacity={active ? 1 : 0.72}
+                          strokeWidth={1.3}
+                          opacity={0.78}
                           style={{ cursor: 'pointer' }}
                           onClick={() => {
                             setCustomAnchorBar(i);
@@ -791,7 +800,22 @@ export const HarmonyView: React.FC<HarmonyViewProps> = ({
                       );
                     })}
 
-                    <text x={x} y={176} textAnchor="middle" fill="#a8a49c" fontSize={11} fontFamily="JetBrains Mono, monospace">
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={isPlaying ? 12 : 9.5}
+                      fill={isPlaying ? '#f7ce7e' : '#e6b35a'}
+                      stroke="#12141c"
+                      strokeWidth={2}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => {
+                        setCustomAnchorBar(i);
+                        setCustomStartMidi(pathMidi);
+                        onPlayNotes([pathMidi], 'block');
+                      }}
+                    />
+
+                    <text x={x} y={198} textAnchor="middle" fill="#a8a49c" fontSize={11} fontFamily="JetBrains Mono, monospace">
                       {midiToName(pathMidi)}
                     </text>
                   </g>

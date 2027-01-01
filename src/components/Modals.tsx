@@ -45,7 +45,7 @@ export const Modals: React.FC<ModalsProps> = ({
               ? 'DAW 연결 & MIDI 파일 저장'
               : '소리와 지연 정보 · Audio & Latency'}
           </h3>
-          <button className="btn sm" onClick={onClose}>
+          <button className="btn sm" onClick={onClose} aria-label="모달 닫기">
             <X size={15} />
           </button>
         </div>

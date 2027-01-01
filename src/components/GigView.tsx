@@ -31,6 +31,7 @@ interface GigViewProps {
   onSaveSongs: (songs: GigSong[]) => void;
   onSaveSets: (sets: GigSet[]) => void;
   lastPlayedMidi: number | null;
+  lastPlayedToken: number;
   onStudySong: (songId: string) => void;
   onPracticeGuideTones: (bars: { root: number; quality: ReturnType<typeof parseChordSymbol> extends infer R ? R extends { quality: infer Q } ? Q : never : never; symbol: string }[]) => void;
   onLaunchTrading: (preset: { tempo: number; meter: '4/4' | '3/4'; chorusBars: number }) => void;
@@ -86,6 +87,7 @@ export const GigView: React.FC<GigViewProps> = ({
   onSaveSongs,
   onSaveSets,
   lastPlayedMidi,
+  lastPlayedToken,
   onStudySong,
   onPracticeGuideTones,
   onLaunchTrading,
@@ -101,9 +103,9 @@ export const GigView: React.FC<GigViewProps> = ({
   const [selectedSetId, setSelectedSetId] = useState<string>(sets[0]?.id ?? '');
   const [capturingFirstNote, setCapturingFirstNote] = useState(false);
 
-  // Stage navigation state
   const [stagePartIdx, setStagePartIdx] = useState(0);
   const [stageSongIdx, setStageSongIdx] = useState(0);
+  const [stageSource, setStageSource] = useState<'song' | 'set'>('song');
 
   const selectedSong = songs.find((s) => s.id === selectedSongId) ?? songs[0];
   const selectedSet = sets.find((s) => s.id === selectedSetId) ?? sets[0];
@@ -113,17 +115,27 @@ export const GigView: React.FC<GigViewProps> = ({
   }, [subPage, onStageModeChange]);
 
   useEffect(() => {
-    if (capturingFirstNote && lastPlayedMidi !== null && selectedSong) {
+    if (capturingFirstNote && lastPlayedMidi !== null && selectedSong && lastPlayedToken > 0) {
       updateSong({ ...selectedSong, firstNoteMidi: lastPlayedMidi });
       setCapturingFirstNote(false);
     }
-  }, [lastPlayedMidi]);
+  }, [lastPlayedToken]);
 
   // Stage keyboard/pedal shortcuts
+  const activeStageSetItem =
+    stageSource === 'set' && selectedSet && selectedSet.items.length > 0
+      ? selectedSet.items[stageSongIdx % selectedSet.items.length]
+      : undefined;
+
   const activeStageSong =
-    selectedSet && selectedSet.items.length > 0
-      ? songs.find((s) => s.id === selectedSet.items[stageSongIdx % selectedSet.items.length]?.songId) ?? selectedSong
+    activeStageSetItem
+      ? songs.find((s) => s.id === activeStageSetItem.songId) ?? selectedSong
       : selectedSong;
+
+  const stageEffectiveKey = activeStageSetItem?.overrideKey ?? activeStageSong?.sungKey ?? 0;
+  const stageFirstNoteMidi = activeStageSong
+    ? activeStageSong.firstNoteMidi + ((stageEffectiveKey - activeStageSong.sungKey + 18) % 12 - 6)
+    : 64;
 
   useEffect(() => {
     if (subPage !== 'stage' || !activeStageSong) return;
@@ -268,7 +280,14 @@ export const GigView: React.FC<GigViewProps> = ({
             <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {/* Quick Launchers */}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 10, borderBottom: '1px solid var(--border-subtle)' }}>
-                <button className="btn sm primary" onClick={() => { setSubPage('stage'); setStagePartIdx(0); }}>
+                <button
+                  className="btn sm primary"
+                  onClick={() => {
+                    setStageSource('song');
+                    setStagePartIdx(0);
+                    setSubPage('stage');
+                  }}
+                >
                   <Play size={13} /> 무대에서 보기 Stage
                 </button>
                 <button className="btn sm" onClick={() => onStudySong(selectedSong.id)}>곡으로 공부 Study</button>
@@ -447,6 +466,7 @@ export const GigView: React.FC<GigViewProps> = ({
                         className="btn sm"
                         disabled={idx === 0}
                         title="위로 이동"
+                        aria-label="구간 위로 이동"
                         onClick={() => {
                           const next = [...selectedSong.arrangement];
                           [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
@@ -459,6 +479,7 @@ export const GigView: React.FC<GigViewProps> = ({
                         className="btn sm"
                         disabled={idx === selectedSong.arrangement.length - 1}
                         title="아래로 이동"
+                        aria-label="구간 아래로 이동"
                         onClick={() => {
                           const next = [...selectedSong.arrangement];
                           [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
@@ -469,6 +490,7 @@ export const GigView: React.FC<GigViewProps> = ({
                       </button>
                       <button
                         className="btn sm"
+                        aria-label="구간 삭제"
                         onClick={() =>
                           updateSong({
                             ...selectedSong,
@@ -550,6 +572,18 @@ export const GigView: React.FC<GigViewProps> = ({
                   onChange={(e) => onSaveSets(sets.map((s) => (s.id === selectedSet.id ? { ...s, name: e.target.value } : s)))}
                 />
                 <button
+                  className="btn sm primary"
+                  disabled={selectedSet.items.length === 0}
+                  onClick={() => {
+                    setStageSource('set');
+                    setStageSongIdx(0);
+                    setStagePartIdx(0);
+                    setSubPage('stage');
+                  }}
+                >
+                  <Play size={13} /> 이 세트로 무대 보기
+                </button>
+                <button
                   className="btn sm"
                   onClick={() => {
                     const next = sets.filter((s) => s.id !== selectedSet.id);
@@ -630,6 +664,7 @@ export const GigView: React.FC<GigViewProps> = ({
                         <button
                           className="btn sm"
                           disabled={idx === 0}
+                          aria-label="세트 곡 위로 이동"
                           onClick={() => {
                             const items = [...selectedSet.items];
                             [items[idx - 1], items[idx]] = [items[idx], items[idx - 1]];
@@ -641,6 +676,7 @@ export const GigView: React.FC<GigViewProps> = ({
                         <button
                           className="btn sm"
                           disabled={idx === selectedSet.items.length - 1}
+                          aria-label="세트 곡 아래로 이동"
                           onClick={() => {
                             const items = [...selectedSet.items];
                             [items[idx], items[idx + 1]] = [items[idx + 1], items[idx]];
@@ -651,6 +687,7 @@ export const GigView: React.FC<GigViewProps> = ({
                         </button>
                         <button
                           className="btn sm"
+                          aria-label="세트에서 곡 제거"
                           onClick={() =>
                             onSaveSets(
                               sets.map((st) =>
@@ -676,15 +713,25 @@ export const GigView: React.FC<GigViewProps> = ({
       {/* STAGE VIEW */}
       {subPage === 'stage' && activeStageSong && (
         <div className="panel stage-view">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div className="segmented">
+              <button className={`seg-btn ${stageSource === 'song' ? 'active' : ''}`} onClick={() => { setStageSource('song'); setStagePartIdx(0); }}>
+                선택한 곡 ({selectedSong?.title})
+              </button>
+              {selectedSet && selectedSet.items.length > 0 && (
+                <button className={`seg-btn ${stageSource === 'set' ? 'active' : ''}`} onClick={() => { setStageSource('set'); setStagePartIdx(0); }}>
+                  세트 진행 ({selectedSet.name})
+                </button>
+              )}
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <h2 className="stage-title">{activeStageSong.title}</h2>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6, fontSize: 15, color: 'var(--text-secondary)' }}>
                 <strong className="mono" style={{ color: 'var(--gold-bright)' }}>
-                  Key: {pcName(
-                    selectedSet?.items[stageSongIdx % Math.max(1, selectedSet.items.length)]?.overrideKey ?? activeStageSong.sungKey,
-                    true
-                  )} {activeStageSong.mode}
+                  Key: {pcName(stageEffectiveKey, true)} {activeStageSong.mode}
                 </strong>
                 <span>· {activeStageSong.feel}</span>
                 <span className="mono">· {activeStageSong.tempo} BPM</span>
@@ -693,8 +740,8 @@ export const GigView: React.FC<GigViewProps> = ({
             </div>
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn" onClick={() => audioEngine.noteOn(activeStageSong.firstNoteMidi, 0.85, 1.2)}>
-                <Music size={14} /> 첫 음 ({midiToName(activeStageSong.firstNoteMidi)})
+              <button className="btn" onClick={() => audioEngine.noteOn(stageFirstNoteMidi, 0.85, 1.2)}>
+                <Music size={14} /> 첫 음 ({midiToName(stageFirstNoteMidi)})
               </button>
               <button className="btn primary" onClick={() => playCountOff(activeStageSong.tempo, activeStageSong.meter)}>
                 <Volume2 size={14} /> 카운트오프 Count-off
@@ -730,7 +777,7 @@ export const GigView: React.FC<GigViewProps> = ({
             <button className="btn" onClick={() => setStagePartIdx((i) => Math.max(0, i - 1))}>
               <ChevronLeft size={16} /> 이전 Back (← / PageUp)
             </button>
-            {selectedSet && selectedSet.items.length > 1 && (
+            {stageSource === 'set' && selectedSet && selectedSet.items.length > 1 && (
               <div style={{ display: 'flex', gap: 6 }}>
                 <button className="btn sm" onClick={() => { setStageSongIdx((i) => (i - 1 + selectedSet.items.length) % selectedSet.items.length); setStagePartIdx(0); }}>
                   이전 곡

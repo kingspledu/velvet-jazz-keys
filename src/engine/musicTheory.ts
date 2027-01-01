@@ -278,17 +278,22 @@ export const QUALITY_DEFS: Record<ChordQuality, QualityDef> = {
 export function buildChordSpec(root: number, quality: ChordQuality): ChordSpec {
   const r = ((root % 12) + 12) % 12;
   const def = QUALITY_DEFS[quality];
-  const flat = FLAT_KEYS.has(r) || quality === 'm7' || quality === 'm7b5' || quality === 'dim7' || quality === '7alt';
+  const SHARP_ROOTS = new Set([2, 4, 7, 9, 11]); // D, E, G, A, B
+  const flat =
+    FLAT_KEYS.has(r) ||
+    (!SHARP_ROOTS.has(r) && (quality === 'm7' || quality === 'm7b5' || quality === 'dim7' || quality === '7alt'));
   const rootStr = pcName(r, flat);
 
   const chordTones = def.intervals.map((iv, i) => {
     const pc = (r + iv) % 12;
-    return { degree: def.degrees[i], pc, noteName: pcName(pc, flat) };
+    const toneFlat = def.degrees[i].includes('♭') || def.degrees[i].includes('𝄫') ? true : def.degrees[i].includes('#') ? false : flat;
+    return { degree: def.degrees[i], pc, noteName: pcName(pc, toneFlat) };
   });
 
   const tensions = def.tensions.map((t) => {
     const pc = (r + t.semitone) % 12;
-    return { degree: t.degree, pc, noteName: pcName(pc, flat) };
+    const tenFlat = t.degree.includes('#') ? false : t.degree.includes('♭') ? true : !SHARP_ROOTS.has(r) && flat;
+    return { degree: t.degree, pc, noteName: pcName(pc, tenFlat) };
   });
 
   const substitutes: ChordSpec['substitutes'] = [];
@@ -353,7 +358,7 @@ export function parseChordSymbol(raw: string): { root: number; quality: ChordQua
   if (/^(m7b5|ø7?|min7b5|-7b5)/i.test(rest)) quality = 'm7b5';
   else if (/^(dim7|°7?|o7)/i.test(rest)) quality = 'dim7';
   else if (/^(m\(maj7\)|mmaj7|minmaj7|-maj7)/i.test(rest)) quality = 'mMaj7';
-  else if (/^(maj7|M7|maj9|maj13)/i.test(rest)) quality = 'maj7';
+  else if (/^(maj7|maj9|maj13)/i.test(rest) || /^M7/.test(rest)) quality = 'maj7';
   else if (/^(m6|min6|-6)/i.test(rest)) quality = 'm6';
   else if (/^(6|6\/9)/i.test(rest)) quality = 'maj6';
   else if (/^(m7|min7|-7|m9|m11)/i.test(rest)) quality = 'm7';
@@ -443,17 +448,25 @@ export function generateVoicing(
     }
 
     case 'sowhat': {
-      // Stacked 4ths + major 3rd on top: R - 11 - b7 - b3 - 5 (or adapted to quality)
-      const r = rootMidi - 5;
-      return [r, r + 5, r + 10, r + 15, r + 19];
+      // Bill Evans "So What" quartal voicing: 3 stacked 4ths + major 3rd on top
+      // Minor7: R - 11 - b7 - b3 - 5; Major7: 3 - 13 - 9 - 5 - 7 (E-A-D-G-B on Cmaj7)
+      const start =
+        quality === 'maj7' || quality === 'maj6' || quality === 'maj'
+          ? rootMidi - 8 // starts on 3rd (e.g., E3 on Cmaj7 -> E3 A3 D4 G4 B4)
+          : rootMidi - 12; // starts on Root (e.g., D3 on Dm7 -> D3 G3 C4 F4 A4)
+      const base = start < 48 ? start + 12 : start;
+      return [base, base + 5, base + 10, base + 15, base + 19];
     }
 
     case 'upper': {
-      // LH guide tones (3 + 7) + RH upper triad (e.g., II major or VI major triad)
+      // LH guide tones (3 + 7) + RH musically consonant upper triad
       const lh3 = rootMidi - 12 + third;
       const lh7 = rootMidi - 12 + seventh;
-      const upperOffset = quality === '7' || quality === '7alt' ? 9 : 2; // VI or II triad
-      const uRoot = rootMidi + upperOffset;
+      let uRoot = rootMidi + 2; // II major triad for dominant (9, #11, 13)
+      if (quality === 'maj7' || quality === 'maj6') uRoot = rootMidi + 7; // V major triad (5, 7, 9)
+      else if (quality === 'm7') uRoot = rootMidi + 5; // IV major triad (11, 13, R — Dorian upper structure)
+      else if (quality === '7alt') uRoot = rootMidi + 8; // bVI major triad (b13, R, #9)
+      else if (quality === 'm7b5') uRoot = rootMidi + 10; // bVII major triad (b7, 9, 11)
       return [lh3, lh7, uRoot, uRoot + 4, uRoot + 7].sort((a, b) => a - b);
     }
 

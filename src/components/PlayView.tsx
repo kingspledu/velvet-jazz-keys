@@ -76,7 +76,12 @@ export const PlayView: React.FC<PlayViewProps> = ({
             {analysis.rootlessAlt && (
               <button
                 className="btn sm active"
-                onClick={() => onPreviewChord(analysis.rootlessAlt!.root, analysis.rootlessAlt!.quality)}
+                onClick={() => {
+                  const r = analysis.rootlessAlt!.root;
+                  const q = analysis.rootlessAlt!.quality;
+                  const rootless9 = generateVoicing(r, q, 'rootless', 4);
+                  onPlayNotes([48 + r, ...rootless9], 'block');
+                }}
               >
                 루트 없이 읽으면: <strong>{analysis.rootlessAlt.symbol}</strong> ({analysis.rootlessAlt.labelKo})
               </button>
