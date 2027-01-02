@@ -1,4 +1,4 @@
-export type AppMode = 'play' | 'harmony' | 'voicings' | '251' | 'training' | 'gig';
+export type AppMode = 'story' | 'play' | 'harmony' | 'voicings' | '251' | 'training' | 'gig';
 
 export type InstrumentId =
   | 'ep'

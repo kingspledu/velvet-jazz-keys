@@ -13,6 +13,14 @@ import {
   PROGRESSION_PRESETS,
 } from '../engine/musicTheory';
 import { exportProgressionToMidi, exportLastTakeToMidi } from '../engine/midiExport';
+import { parseBleMidiPacket } from '../engine/midiEngine';
+import { detectPitchHz, freqToMidiAndCents } from '../engine/vocalPitchEngine';
+import {
+  STORY_CHAPTERS,
+  LEVEL_TEST_STEPS,
+  parseCustomBalladLyrics,
+  extractYoutubeId,
+} from '../engine/storyCurriculum';
 import { ChordQuality, VoicingType } from '../types';
 
 describe('Toss-Checker Style: Unit & Regression Suite', () => {
@@ -185,5 +193,72 @@ describe('Chaos / Fuzz / Resilience Suite (카오스 테스트)', () => {
     for (const c of badCharts) {
       expect(() => parseGigChartToSections(c, 5)).not.toThrow();
     }
+  });
+});
+
+describe('Story Mode, BLE-MIDI & Vocal Pitch Suite', () => {
+  it('parses BLE-MIDI GATT packets including Note On, Note Off, CC64, and running status', () => {
+    // Standard single Note On C4 vel 100: [0x80 header, 0x80 ts, 0x90 status, 0x3C C4, 0x64 vel]
+    const single = parseBleMidiPacket(new Uint8Array([0x80, 0x80, 0x90, 60, 100]));
+    expect(single).toEqual([[0x90, 60, 100]]);
+
+    // Running status chord (C4 + E4 in one packet)
+    const running = parseBleMidiPacket(new Uint8Array([0x80, 0x81, 0x90, 60, 90, 64, 92]));
+    expect(running).toEqual([
+      [0x90, 60, 90],
+      [0x90, 64, 92],
+    ]);
+
+    // Sustain pedal CC64 down
+    const sustain = parseBleMidiPacket(new Uint8Array([0x80, 0x82, 0xb0, 64, 127]));
+    expect(sustain).toEqual([[0xb0, 64, 127]]);
+
+    // Malformed packets should never throw
+    expect(parseBleMidiPacket(new Uint8Array([]))).toEqual([]);
+    expect(parseBleMidiPacket(new Uint8Array([0x00, 0x10, 0x20]))).toEqual([]);
+  });
+
+  it('detects accurate vocal pitch from synthetic 440Hz (A4) sine wave', () => {
+    const sr = 48000;
+    const buf = new Float32Array(2048);
+    for (let i = 0; i < buf.length; i++) {
+      buf[i] = Math.sin((2 * Math.PI * 440 * i) / sr) * 0.5;
+    }
+    const hz = detectPitchHz(buf, sr);
+    expect(hz).not.toBeNull();
+    expect(Math.abs(hz! - 440)).toBeLessThan(5);
+    const reading = freqToMidiAndCents(hz!);
+    expect(reading.midi).toBe(69);
+    expect(reading.noteName).toBe('A4');
+
+    // Silence returns null
+    expect(detectPitchHz(new Float32Array(2048), sr)).toBeNull();
+  });
+
+  it('validates all 5 built-in Story Chapters, Level Test, Custom Ballad parser & YouTube URL parser', () => {
+    expect(LEVEL_TEST_STEPS).toHaveLength(3);
+    expect(STORY_CHAPTERS).toHaveLength(5);
+    for (const ch of STORY_CHAPTERS) {
+      expect(ch.stages.length).toBeGreaterThan(0);
+      for (const st of ch.stages) {
+        expect(st.steps.length).toBeGreaterThan(0);
+        for (const step of st.steps) {
+          expect(step.targetMidis.length).toBeGreaterThan(0);
+        }
+      }
+    }
+
+    const custom = parseCustomBalladLyrics(
+      '[C] 오늘도 하루가 [G/B] 저물어 가네\n[Am7] 너의 이름을 [Fmaj7] 불러 봐',
+      '테스트 발라드',
+      72,
+      'https://youtu.be/dQw4w9WgXcQ'
+    );
+    expect(custom.steps).toHaveLength(4);
+    expect(custom.steps[0].chordSymbol).toBe('C');
+    expect(custom.steps[0].lyric).toBe('오늘도 하루가');
+    expect(extractYoutubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
+    expect(extractYoutubeId('https://youtu.be/dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ');
+    expect(extractYoutubeId('invalid-url')).toBeNull();
   });
 });

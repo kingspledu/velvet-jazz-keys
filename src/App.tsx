@@ -15,6 +15,7 @@ import { analyzeMidiNotes, generateVoicing, getDiatonicChords } from './engine/m
 import { TopBar } from './components/TopBar';
 import { KEYBOARD_SHORTCUT_MAP, PianoFooter } from './components/PianoFooter';
 import { PlayView } from './components/PlayView';
+import { StoryView } from './components/StoryView';
 import { HarmonyView } from './components/HarmonyView';
 import { VoicingsView } from './components/VoicingsView';
 import { TwoFiveOneView } from './components/TwoFiveOneView';
@@ -44,7 +45,7 @@ const DEFAULT_SONGS: GigSong[] = [
 ];
 
 export default function App() {
-  const [mode, setMode] = useState<AppMode>('play');
+  const [mode, setMode] = useState<AppMode>('story');
   const [muted, setMuted] = useState(false);
   const [audioReady, setAudioReady] = useState(false);
   const [latencyMs, setLatencyMs] = useState(24);
@@ -243,7 +244,7 @@ export default function App() {
       else if (action === 'octaveDown') handleShiftOctave(-1);
       else if (action === 'octaveUp') handleShiftOctave(1);
       else if (action === 'nextView') {
-        const order: AppMode[] = ['play', 'harmony', 'voicings', '251', 'training', 'gig'];
+        const order: AppMode[] = ['story', 'play', 'harmony', 'voicings', '251', 'training', 'gig'];
         setMode((m) => order[(order.indexOf(m) + 1) % order.length]);
       } else if (action === 'nextItem') {
         setNavSignal((s) => ({ dir: 'next', token: s.token + 1 }));
@@ -376,6 +377,16 @@ export default function App() {
 
       <main className="main-workspace">
         <div className="workspace-inner">
+          {mode === 'story' && (
+            <StoryView
+              activeNotes={activeNotesArr}
+              onPlayNotes={handlePlayNotes}
+              onHighlightNotes={(n) => setHighlightNotes(new Set(n))}
+              onOpenMidiModal={() => setActiveModal('midi')}
+              midiConnected={midiEngine.inputs.length > 0 || !!midiEngine.bluetoothDeviceName}
+            />
+          )}
+
           {mode === 'play' && (
             <PlayView
               activeNotes={activeNotesArr}

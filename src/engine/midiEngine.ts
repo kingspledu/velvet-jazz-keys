@@ -30,6 +30,69 @@ export const MIDI_ACTIONS: MidiActionMeta[] = [
   { id: 'scrollKeysCC', ko: '건반 스크롤 위치 (CC)', en: 'Keyboard scroll position (CC)' },
 ];
 
+export const BLE_MIDI_SERVICE_UUID = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
+export const BLE_MIDI_CHAR_UUID = '7772e5db-3868-4112-a1a9-f2669d106bf3';
+
+/**
+ * Parse a standard BLE-MIDI GATT notification packet into raw MIDI messages.
+ * BLE-MIDI format: [Header(bit7=1)] [Timestamp(bit7=1)] [Status(bit7=1)] [Data1] [Data2?] ...
+ * Supports running status and multiple messages per packet.
+ */
+export function parseBleMidiPacket(bytes: Uint8Array): number[][] {
+  const messages: number[][] = [];
+  if (!bytes || bytes.length < 3) return messages;
+  // Byte 0 is BLE header (must have bit 7 set)
+  if ((bytes[0] & 0x80) === 0) return messages;
+
+  let i = 1;
+  let runningStatus = 0;
+
+  while (i < bytes.length) {
+    // Skip timestamp byte if high bit is set and followed by status or data
+    if ((bytes[i] & 0x80) !== 0) {
+      i++;
+      if (i >= bytes.length) break;
+    }
+
+    let status = runningStatus;
+    if ((bytes[i] & 0x80) !== 0) {
+      status = bytes[i];
+      // System realtime (0xF8..0xFF) are 1-byte messages and don't affect running status
+      if (status >= 0xf8) {
+        messages.push([status]);
+        i++;
+        continue;
+      }
+      runningStatus = status;
+      i++;
+    }
+
+    if (status === 0) {
+      i++;
+      continue;
+    }
+
+    const cmd = status & 0xf0;
+    // Program change (0xC0) & Channel pressure (0xD0) take 1 data byte; Note/CC/Pitch take 2
+    const dataLen = cmd === 0xc0 || cmd === 0xd0 ? 1 : 2;
+    if (i + dataLen <= bytes.length) {
+      const msg = [status];
+      for (let d = 0; d < dataLen; d++) {
+        if ((bytes[i] & 0x80) !== 0) break;
+        msg.push(bytes[i]);
+        i++;
+      }
+      if (msg.length === dataLen + 1) {
+        messages.push(msg);
+      }
+    } else {
+      break;
+    }
+  }
+
+  return messages;
+}
+
 export interface MidiCallbacks {
   onNoteOn: (midi: number, velocity: number, fromExternal?: boolean) => void;
   onNoteOff: (midi: number, fromExternal?: boolean) => void;
@@ -149,17 +212,46 @@ class MidiEngine {
   public async connectBluetoothMidi(): Promise<string> {
     const nav = navigator as unknown as {
       bluetooth?: {
-        requestDevice: (opts: unknown) => Promise<{ name?: string; gatt?: { connect: () => Promise<unknown> } }>;
+        requestDevice: (opts: unknown) => Promise<{
+          name?: string;
+          gatt?: {
+            connect: () => Promise<{
+              getPrimaryService: (uuid: string) => Promise<{
+                getCharacteristic: (uuid: string) => Promise<{
+                  startNotifications: () => Promise<void>;
+                  addEventListener: (
+                    ev: string,
+                    cb: (e: { target: { value?: DataView } }) => void
+                  ) => void;
+                }>;
+              }>;
+            }>;
+          };
+        }>;
       };
     };
     if (!nav.bluetooth) {
-      throw new Error('이 브라우저는 Web Bluetooth MIDI를 지원하지 않습니다. Chrome 또는 Edge를 사용해 주세요.');
+      throw new Error(
+        '이 브라우저는 Web Bluetooth MIDI를 지원하지 않습니다. Windows/Mac/Android에서는 Chrome 또는 Edge를 사용해 주세요. (iPad/iPhone은 WebBLE 앱 또는 USB-C 케이블 연결을 권장합니다.)'
+      );
     }
     const device = await nav.bluetooth.requestDevice({
-      filters: [{ services: ['03b80e5a-ede8-4b33-a751-6ce34ec4c700'] }],
+      filters: [{ services: [BLE_MIDI_SERVICE_UUID] }],
     });
     if (device.gatt) {
-      await device.gatt.connect();
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(BLE_MIDI_SERVICE_UUID);
+      const characteristic = await service.getCharacteristic(BLE_MIDI_CHAR_UUID);
+      await characteristic.startNotifications();
+      characteristic.addEventListener('characteristicvaluechanged', (ev) => {
+        const dv = ev.target.value;
+        if (!dv) return;
+        const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+        const msgs = parseBleMidiPacket(bytes);
+        for (const msg of msgs) {
+          this.processMidiBytes(msg);
+        }
+      });
     }
     this.bluetoothDeviceName = device.name || 'Bluetooth MIDI';
     this.callbacks?.onStatusChange();
@@ -168,6 +260,11 @@ class MidiEngine {
 
   private handleMidiMessage(event: MIDIMessageEvent) {
     const data = event.data;
+    if (!data || data.length === 0) return;
+    this.processMidiBytes(Array.from(data));
+  }
+
+  private processMidiBytes(data: number[]) {
     if (!data || data.length === 0) return;
     const status = data[0];
 

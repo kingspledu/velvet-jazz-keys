@@ -76,6 +76,12 @@ export const Modals: React.FC<ModalsProps> = ({
               </div>
               {btStatus && <div style={{ fontSize: 12, color: 'var(--gold-bright)' }}>{btStatus}</div>}
 
+              <div style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-surface)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                <strong style={{ color: 'var(--text-primary)' }}>기기별 블루투스 피아노(BLE-MIDI) 연결 안내</strong><br />
+                • <strong>Windows / Mac / Android</strong>: Chrome 또는 Edge에서 위 <code>블루투스 건반 연결</code> 버튼을 누르면 실시간 건반·페달 신호가 바로 연결됩니다.<br />
+                • <strong>iPad / iPhone</strong>: Safari는 Web Bluetooth를 지원하지 않으므로, <strong>USB-C 케이블 직결</strong> 또는 <strong>WebBLE 앱</strong> 사용을 권장합니다.
+              </div>
+
               {midiEngine.inputs.length > 0 && (
                 <div className="chip-row">
                   {midiEngine.inputs.map((inp) => (

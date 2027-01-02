@@ -18,6 +18,7 @@ interface TopBarProps {
 }
 
 const TABS: { id: AppMode; ko: string; en: string }[] = [
+  { id: 'story', ko: '스토리', en: 'Story' },
   { id: 'play', ko: '연주', en: 'Play' },
   { id: 'harmony', ko: '화성', en: 'Harmony' },
   { id: 'voicings', ko: '보이싱', en: 'Voicings' },
